@@ -65,6 +65,10 @@ jobs:
           FEED_DIR="$(cd "$GITHUB_WORKSPACE/zte-mesh/openwrt" && pwd)"
           printf 'src-link zte_mesh %s\n' "$FEED_DIR" >> feeds.conf
           ./scripts/feeds update -a
+          # 上游少数包存在自依赖 Kconfig，先排除不属于此固件配置的包，避免 defconfig 循环依赖。
+          for bad in dnsdist dnsdist-full snort3 knot-resolver openappid; do
+            find feeds -mindepth 2 -maxdepth 5 -type d -name "$bad" -prune -exec rm -rf {} +
+          done
           rm -rf feeds/packages/lang/golang
           git clone --depth=1 --branch 1.25 https://github.com/kenzok8/golang feeds/packages/lang/golang
           ./scripts/feeds install -a
@@ -72,6 +76,15 @@ jobs:
           git clone --depth=1 https://github.com/Openwrt-Passwall/openwrt-passwall-packages package/passwall-packages
           rm -rf feeds/luci/applications/luci-app-passwall
           git clone --depth=1 https://github.com/Openwrt-Passwall/openwrt-passwall package/passwall-luci
+          # PassWall 仓库实际包含二级目录，显式映射到 OpenWrt package 顶层供 Kconfig 识别。
+          ln -s "$PWD/package/passwall-luci/luci-app-passwall" package/luci-app-passwall
+          for dir in package/passwall-packages/*; do
+            [ -d "$dir" ] || continue
+            name="$(basename "$dir")"
+            [ -e "package/$name" ] || ln -s "$PWD/$dir" "package/$name"
+          done
+          test -f package/luci-app-passwall/Makefile
+          test -f package/sing-box/Makefile
           ./scripts/feeds update zte_mesh
           ./scripts/feeds install -a -p zte_mesh
           test -f package/feeds/zte_mesh/zte-mesh/Makefile
