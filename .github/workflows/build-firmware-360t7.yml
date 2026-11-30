@@ -79,7 +79,7 @@ jobs:
           rm -rf feeds/luci/applications/luci-app-passwall package/feeds/luci/luci-app-passwall
           mkdir -p package/passwall-feed
           ln -s "$PWD/package/passwall-luci/luci-app-passwall" package/passwall-feed/luci-app-passwall
-          printf 'src-link passwall %s/package/passwall-feed\\n' "$PWD" >> feeds.conf
+          printf 'src-link passwall %s/package/passwall-feed\n' "$PWD" >> feeds.conf
           ./scripts/feeds update passwall
           ./scripts/feeds install -p passwall luci-app-passwall
           # PassWall 扩展包保留在标准 package 分类目录中，不能错误地链接到 package 顶层。
