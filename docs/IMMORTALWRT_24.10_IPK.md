@@ -12,7 +12,7 @@
 
 ## 构建
 
-进入 GitHub Actions，手动运行「构建 ImmortalWrt 24.10 IPK」。工作流使用 ImmortalWrt 24.10-SNAPSHOT 的 mediatek/filogic SDK，下载后校验 SHA256，再构建三个 IPK。
+进入 GitHub Actions，打开现有的「Build packages (apk + legacy ipk)」工作流，在分支下拉框选择 `immortalwrt-24.10-ipk`。该分支的工作流默认只启用 `build_ipk_2410`；保持 `build_apk` 和 `build_ipk` 关闭，运行即可。工作流使用 ImmortalWrt 24.10-SNAPSHOT 的 mediatek/filogic SDK，下载后校验 SHA256，再构建三个 IPK。
 
 工作流只上传构建产物，不自动创建 Release。必须先检查构建日志、IPK 控制信息、文件清单、依赖和 SHA256，不能把“编译完成”当作设备运行通过。
 
