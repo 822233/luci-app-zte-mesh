@@ -28,9 +28,13 @@ on:
       build_apk:
         description: 'Build the new-format .apk packages'
         type: boolean
-        default: true
+        default: false
       build_ipk:
         description: 'Build the legacy OpenWrt 19.07 .ipk packages'
+        type: boolean
+        default: false
+      build_ipk_2410:
+        description: '构建 ImmortalWrt 24.10 mediatek/filogic 的 IPK（360T7）'
         type: boolean
         default: true
 
