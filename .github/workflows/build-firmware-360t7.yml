@@ -156,17 +156,32 @@ jobs:
           make -j"$(nproc)" V=s tools/install
           make -j"$(nproc)" V=s toolchain/install
 
+      - name: 单线程定位内核构建错误
+        working-directory: owrt
+        run: |
+          set -Eeuo pipefail
+          LOG="$GITHUB_WORKSPACE/kernel-360t7.log"
+          if ! make -j1 V=s target/linux/compile >"$LOG" 2>&1; then
+            echo "===== 内核构建错误摘要 ====="
+            grep -nE 'ERROR:|error:|fatal error:|\\*\\*\\* \\[|No such file|undefined reference|Error [0-9]+' "$LOG" | tail -100 || true
+            echo "===== 内核构建日志末尾 ====="
+            tail -180 "$LOG"
+            exit 1
+          fi
+          tail -50 "$LOG"
+
       - name: 编译完整固件
         working-directory: owrt
         run: |
           set -Eeuo pipefail
           LOG="$GITHUB_WORKSPACE/build-360t7.log"
           if ! make -j"$(nproc)" world >"$LOG" 2>&1; then
-            grep -nE 'ERROR:|error:|\*\*\* \[|Download failed|No such file or directory|cannot find|missing dependenc' "$LOG" | tail -60 || true
-            tail -80 "$LOG"
+            echo "===== 固件构建错误摘要 ====="
+            grep -nE 'ERROR:|error:|fatal error:|\\*\\*\\* \\[|Download failed|No such file or directory|cannot find|missing dependenc' "$LOG" | tail -100 || true
+            tail -160 "$LOG"
             exit 1
           fi
-          tail -30 "$LOG"
+          tail -40 "$LOG"
 
       - name: 验证最终内核配置和软件包
         working-directory: owrt
