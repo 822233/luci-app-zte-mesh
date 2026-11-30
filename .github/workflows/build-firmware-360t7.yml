@@ -83,9 +83,11 @@ jobs:
           echo "src-link passwall $PWD/package/passwall-feed" >> feeds.conf
           echo "src-link passwall_packages $PWD/package/passwall-packages" >> feeds.conf
           ./scripts/feeds update passwall passwall_packages
-          ./scripts/feeds install -a -p passwall_packages
-          # 先注册依赖包，再强制安装 PassWall LuCI 主包，避免 Kconfig 因依赖缺失而静默丢弃选择。
+          # 上游基础 feed 含有同名占位/旧包；必须强制链接 PassWall 仓库中的实现，否则 feeds 会静默保留基础版本。
+          ./scripts/feeds install -f -p passwall_packages chinadns-ng dns2socks geoview hysteria ipt2socks microsocks naiveproxy shadow-tls shadowsocks-rust shadowsocksr-libev simple-obfs sing-box tcping v2ray-geodata v2ray-plugin xray-core xray-plugin
+          # 依赖包链接完成后再强制安装 PassWall LuCI 主包。
           ./scripts/feeds install -f -p passwall luci-app-passwall
+          # 再安装其他 feed 的包；不允许此步骤覆盖上面已强制建立的 PassWall 链接。
           ./scripts/feeds install -a
           # PassWall 扩展包保留在标准 package 分类目录中，不能错误地链接到 package 顶层。
           test -f package/feeds/passwall/luci-app-passwall/Makefile
