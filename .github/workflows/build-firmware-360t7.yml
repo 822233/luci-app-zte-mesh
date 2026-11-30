@@ -129,11 +129,6 @@ jobs:
           python3 tests/test_runtime.py
           sh tests/test_init.sh
           cd "$GITHUB_WORKSPACE/owrt"
-          # feeds update 会刷新现有 .config；所有外部 feed 包必须在 feeds 全部安装完成后重新写入选择。
-          for pkg in luci-app-passwall sing-box zte-mesh luci-app-zte-mesh luci-i18n-zte-mesh-zh-cn kmod-veth kmod-sched-core ip-full; do
-            sed -i "/^CONFIG_PACKAGE_${pkg}=/d" .config
-            printf 'CONFIG_PACKAGE_%s=y\\n' "$pkg" >> .config
-          done
           # 确认外部 feed 的真实 Makefile 链接已落地，避免 defconfig 静默丢弃选项。
           test -f package/feeds/passwall/luci-app-passwall/Makefile
           test -f package/feeds/passwall_packages/sing-box/Makefile
@@ -142,6 +137,12 @@ jobs:
           rm -f tmp/.packageinfo tmp/.config-package.in feeds/zte_mesh.index
           ./scripts/feeds update zte_mesh
           ./scripts/feeds install -a -p zte_mesh
+          # feeds update/install 已全部完成；现在重新写入选择，避免 feeds 的 defconfig 刷新清除外部包配置。
+          # feeds update 会刷新现有 .config；所有外部 feed 包必须在 feeds 全部安装完成后重新写入选择。
+          for pkg in luci-app-passwall sing-box zte-mesh luci-app-zte-mesh luci-i18n-zte-mesh-zh-cn kmod-veth kmod-sched-core ip-full; do
+            sed -i "/^CONFIG_PACKAGE_${pkg}=/d" .config
+            printf 'CONFIG_PACKAGE_%s=y\\n' "$pkg" >> .config
+          done
           make defconfig
           grep -q '^CONFIG_TARGET_mediatek_filogic_DEVICE_qihoo_360t7=y$' .config
           for pkg in zte-mesh luci-app-zte-mesh luci-i18n-zte-mesh-zh-cn kmod-veth kmod-sched-core ip-full luci-app-passwall sing-box; do
