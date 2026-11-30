@@ -28,9 +28,13 @@ on:
       build_apk:
         description: 'Build the new-format .apk packages'
         type: boolean
-        default: true
+        default: false
       build_ipk:
         description: 'Build the legacy OpenWrt 19.07 .ipk packages'
+        type: boolean
+        default: false
+      build_ipk_2410:
+        description: '构建 ImmortalWrt 24.10 mediatek/filogic 的 IPK（360T7）'
         type: boolean
         default: true
 
@@ -394,3 +398,172 @@ jobs:
             echo "clear /tmp/luci-indexcache after installing, and check the loader"
             echo "--list on the router itself: qemu cannot stand in for kernel 4.4.60."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  ipk_2410:
+    if: ${{ inputs.build_ipk_2410 }}
+    name: 构建 360T7（mediatek/filogic）IPK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+        with:
+          path: zte-mesh
+          fetch-depth: 1
+
+      - name: 安装构建依赖
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential gawk gettext git libncurses-dev zlib1g-dev \
+            file rsync unzip python3 musl-tools musl-dev linux-libc-dev \
+            gcc-arm-linux-gnueabihf libc6-dev-armhf-cross zstd
+
+      - name: 运行源码基础测试
+        run: |
+          set -eu
+          node --check zte-mesh/openwrt/luci-app-zte-mesh/htdocs/luci-static/resources/view/network/zte-mesh.js
+          python3 zte-mesh/tests/test_i18n.py
+          sh zte-mesh/tests/test_init.sh
+          python3 zte-mesh/tests/test_runtime.py
+
+      - name: 下载并校验 ImmortalWrt 24.10 SDK
+        run: |
+          set -eu
+          SDK_URL="https://downloads.immortalwrt.org/releases/24.10-SNAPSHOT/targets/mediatek/filogic/immortalwrt-sdk-24.10-SNAPSHOT-mediatek-filogic_gcc-13.3.0_musl.Linux-x86_64.tar.zst"
+          SDK_SHA256="8f80687bacb3432cef2c360239434c9a3a8282f4c10299aa55bd72af1336dbeb"
+          curl -fL --retry 3 "$SDK_URL" -o sdk.tar.zst
+          echo "$SDK_SHA256  sdk.tar.zst" | sha256sum -c -
+          mkdir -p sdk
+          tar --zstd -xf sdk.tar.zst -C sdk --strip-components=1
+          test -f sdk/Makefile
+          grep -E '^(CONFIG_TARGET|CONFIG_ARCH)' sdk/.config | head -20 || true
+
+      - name: 接入项目软件源
+        working-directory: sdk
+        run: |
+          set -eu
+          grep -vE '^[[:space:]]*src-(git|link|cdns|hg|svn|bzr)[[:space:]]+zte_mesh([[:space:]]|$)' \
+            feeds.conf.default > feeds.conf
+          FEED_DIR="$GITHUB_WORKSPACE/zte-mesh/openwrt"
+          printf 'src-link zte_mesh %s\n' "$FEED_DIR" >> feeds.conf
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          test -f package/feeds/zte_mesh/zte-mesh/Makefile
+          test -f package/feeds/zte_mesh/luci-app-zte-mesh/Makefile
+          test -f package/feeds/luci/luci-base/Makefile
+
+      - name: 配置软件包与运行依赖
+        working-directory: sdk
+        run: |
+          set -eu
+          cat >> .config <<'EOF'
+          CONFIG_PACKAGE_zte-mesh=m
+          CONFIG_PACKAGE_luci-app-zte-mesh=m
+          CONFIG_PACKAGE_luci-i18n-zte-mesh-zh-cn=m
+          EOF
+          ./scripts/feeds install -a -p zte_mesh
+          make defconfig
+          grep -q '^CONFIG_PACKAGE_zte-mesh=m' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-zte-mesh=m' .config
+          if ! grep -qs 'luci-i18n-zte-mesh-zh-cn' .config-package.in tmp/.config-package.in 2>/dev/null; then
+            echo "LuCI 没有生成中文翻译虚拟包" >&2
+            exit 1
+          fi
+          grep -q '^CONFIG_PACKAGE_luci-i18n-zte-mesh-zh-cn=' .config || \
+            printf 'CONFIG_PACKAGE_luci-i18n-zte-mesh-zh-cn=m\n' >> .config
+
+          # 这些是目标机已提供的运行依赖。移出 SDK 构建图，但仍写入 IPK 的 Depends。
+          MK=package/feeds/zte_mesh/zte-mesh/Makefile
+          sed -i -E 's/[[:space:]]*\+ip-full//g' "$MK"
+          sed -i -E 's/[[:space:]]*\+(kmod-veth|kmod-sched-core)//g' "$MK"
+          sed -i -E 's|^([[:space:]]*DEPENDS:=.*)$|\1\n  EXTRA_DEPENDS:=ip-full (>=0), kmod-veth (>=0), kmod-sched-core (>=0)|' "$MK"
+          if grep -E '^[[:space:]]*DEPENDS:=' "$MK" | grep -qE '\+(kmod-veth|kmod-sched-core|ip-full)'; then
+            echo "运行依赖裁剪失败" >&2
+            exit 1
+          fi
+          grep -nE '^(PKG_VERSION|PKG_RELEASE|DEPENDS|[[:space:]]*EXTRA_DEPENDS)' "$MK"
+
+      - name: 构建三个 IPK
+        working-directory: sdk
+        run: |
+          set -eu
+          umask 022
+          LOG="$GITHUB_WORKSPACE/build-ipk.log"
+          : > "$LOG"
+          make -j"$(nproc)" V=s package/feeds/luci/luci-base/compile >>"$LOG" 2>&1
+          make -j"$(nproc)" V=s \
+            package/feeds/zte_mesh/zte-mesh/compile \
+            package/feeds/zte_mesh/luci-app-zte-mesh/compile \
+            ZTE_MESH_REQUIRE_ARCHES="aarch64 armv7 x86_64" \
+            ZTE_MESH_LAUNCHER_BUILD="$GITHUB_WORKSPACE/zte-mesh/tools/build/launcher-arches.sh" \
+            FORCE=1 >>"$LOG" 2>&1
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          for stem in zte-mesh luci-app-zte-mesh luci-i18n-zte-mesh-zh-cn; do
+            f=$(find bin -type f -name "${stem}_[0-9]*_all.ipk" -print -quit)
+            test -n "$f" || { echo "缺少软件包：$stem" >&2; tail -80 "$LOG"; exit 1; }
+            cp "$f" "$GITHUB_WORKSPACE/dist/"
+          done
+          find "$GITHUB_WORKSPACE/dist" -maxdepth 1 -type f -printf '%f %s bytes\n'
+
+      - name: 校验 IPK 内容、依赖与架构
+        run: |
+          set -eu
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p verify/control verify/data
+          MESH=$(find dist -maxdepth 1 -name 'zte-mesh_*.ipk' -print -quit)
+          if ar t "$MESH" >/dev/null 2>&1; then
+            (cd verify && ar x "../$MESH")
+          else
+            (cd verify && tar -xzf "../$MESH")
+          fi
+          test -f verify/control.tar.gz
+          test -f verify/data.tar.gz
+          tar -xzf verify/control.tar.gz -C verify/control
+          tar -xzf verify/data.tar.gz -C verify/data
+          grep -q '^Version: 0.1.0-30$' verify/control/control
+          for dep in ip-full kmod-veth kmod-sched-core; do
+            grep -q "$dep" verify/control/control || { echo "IPK 缺少运行依赖：$dep" >&2; exit 1; }
+          done
+          ROOT=verify/data
+          for arch in aarch64 armv7 x86_64; do
+            for bin in ns-run mesh-search; do
+              f="$ROOT/usr/libexec/zte-mesh/arch/$arch/$bin"
+              test -x "$f" || { echo "缺少启动器：$f" >&2; exit 1; }
+              file "$f"
+              case "$arch" in
+                aarch64) readelf -h "$f" | grep -q 'Machine:.*AArch64' ;;
+                armv7) readelf -h "$f" | grep -q 'Machine:.*ARM' ;;
+                x86_64) readelf -h "$f" | grep -q 'Machine:.*X86-64' ;;
+              esac
+            done
+          done
+          test -f "$ROOT/etc/init.d/zte-mesh"
+          test -f "$ROOT/usr/lib/zte-mesh/root/bin/multiapd"
+          test -f "$ROOT/usr/lib/zte-mesh/root/bin/db-engine-probe"
+          for stem in luci-app-zte-mesh luci-i18n-zte-mesh-zh-cn; do
+            test -n "$(find dist -maxdepth 1 -name "${stem}_*.ipk" -print -quit)"
+          done
+          echo "安装文件体积（KiB）：$(du -sk "$ROOT" | cut -f1)"
+          ! find "$ROOT" -name 'qemu-arm-static' -print -quit | grep -q . || { echo "模拟器不应被打进软件包" >&2; exit 1; }
+          echo "三个 IPK、三个架构启动器、原厂运行环境及依赖元数据均已核实"
+
+      - name: 生成 SHA256
+        working-directory: dist
+        run: sha256sum *.ipk | tee SHA256SUMS.txt
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: zte-mesh-immortalwrt-24.10-ipk
+          path: dist/
+          if-no-files-found: error
+
+      - name: 上传构建日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zte-mesh-immortalwrt-24.10-build-log
+          path: build-ipk.log
+          if-no-files-found: ignore

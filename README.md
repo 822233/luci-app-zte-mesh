@@ -315,3 +315,7 @@ Python 同日挪进 `tools/dev/`：`tests/`、`openwrt/make-runtime.py`、`tools
   0600 临时文件，用完删除。
 - `evidence/` 和 `out/` 里有原厂二进制、WSC 材料和原厂整库，不入库，不外传。
 - 原厂程序和库带旧 OpenSSL，产物只用于私有工程验证；对外分发前要另外处理安全维护、最小权限和二进制再分发许可。
+
+## ImmortalWrt 24.10（360T7）IPK
+
+针对 ImmortalWrt 24.10 的 opkg 固件，使用 mediatek/filogic SDK 构建 IPK，不要安装 APK，也不要使用仅适配 OpenWrt 19.07 的旧版 IPK。构建与部署限制见 [360T7 构建说明](docs/IMMORTALWRT_24.10_IPK.md)。
