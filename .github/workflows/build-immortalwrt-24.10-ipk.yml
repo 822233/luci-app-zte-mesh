@@ -31,6 +31,14 @@ jobs:
             file rsync unzip python3 musl-tools musl-dev linux-libc-dev \
             gcc-arm-linux-gnueabihf libc6-dev-armhf-cross zstd
 
+      - name: 运行源码基础测试
+        run: |
+          set -eu
+          node --check zte-mesh/openwrt/luci-app-zte-mesh/htdocs/luci-static/resources/view/network/zte-mesh.js
+          python3 zte-mesh/tests/test_i18n.py
+          sh zte-mesh/tests/test_init.sh
+          python3 zte-mesh/tests/test_runtime.py
+
       - name: 下载并校验 ImmortalWrt 24.10 SDK
         run: |
           set -eu
@@ -135,6 +143,11 @@ jobs:
               f="$ROOT/usr/libexec/zte-mesh/arch/$arch/$bin"
               test -x "$f" || { echo "缺少启动器：$f" >&2; exit 1; }
               file "$f"
+              case "$arch" in
+                aarch64) readelf -h "$f" | grep -q 'Machine:.*AArch64' ;;
+                armv7) readelf -h "$f" | grep -q 'Machine:.*ARM' ;;
+                x86_64) readelf -h "$f" | grep -q 'Machine:.*X86-64' ;;
+              esac
             done
           done
           test -f "$ROOT/etc/init.d/zte-mesh"
@@ -143,6 +156,8 @@ jobs:
           for stem in luci-app-zte-mesh luci-i18n-zte-mesh-zh-cn; do
             test -n "$(find dist -maxdepth 1 -name "${stem}_*.ipk" -print -quit)"
           done
+          echo "安装文件体积（KiB）：$(du -sk "$ROOT" | cut -f1)"
+          ! find "$ROOT" -name 'qemu-arm-static' -print -quit | grep -q . || { echo "模拟器不应被打进软件包" >&2; exit 1; }
           echo "三个 IPK、三个架构启动器、原厂运行环境及依赖元数据均已核实"
 
       - name: 生成 SHA256
