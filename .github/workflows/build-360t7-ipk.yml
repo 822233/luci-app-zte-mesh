@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-360t7-ipk-${{ github.ref }}
@@ -178,6 +178,34 @@ jobs:
           name: zte-mesh-immortalwrt-24.10-ipk
           path: dist/
           if-no-files-found: error
+
+      - name: 发布 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0-r30
+          name: 360T7 适配版 v0.1.0-r30
+          target_commitish: ${{ github.sha }}
+          draft: false
+          prerelease: false
+          generate_release_notes: false
+          body: |
+            ## 360T7 / ImmortalWrt 24.10 适配版
+
+            本版本包含三个安装包：
+            - `zte-mesh_0.1.0-r30_all.ipk`：中兴 Mesh 运行组件
+            - `luci-app-zte-mesh_0.1.0-r30_all.ipk`：LuCI 管理界面
+            - `luci-i18n-zte-mesh-zh-cn_0.1.0-r30_all.ipk`：简体中文翻译
+
+            已通过构建流程中的版本、依赖、文件内容、启动器架构及 SHA256 校验。
+            目标设备：360T7 / ImmortalWrt 24.10（mediatek/filogic）。
+
+            注意：E2628 实机兼容性尚未验证；安装包构建通过不代表 Mesh 已在该型号上实测成功。
+          files: |
+            dist/zte-mesh_0.1.0-r30_all.ipk
+            dist/luci-app-zte-mesh_0.1.0-r30_all.ipk
+            dist/luci-i18n-zte-mesh-zh-cn_0.1.0-r30_all.ipk
+            dist/SHA256SUMS.txt
+          fail_on_unmatched_files: true
 
       - name: 上传构建日志
         if: always()
