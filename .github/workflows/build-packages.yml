@@ -522,7 +522,7 @@ jobs:
           test -f verify/data.tar.gz
           tar -xzf verify/control.tar.gz -C verify/control
           tar -xzf verify/data.tar.gz -C verify/data
-          grep -Eq '^Version:[[:space:]]*0[.]1[.]0-30([[:space:]]|$)' verify/control/control || { echo "IPK 版本号不匹配，期望 0.1.0-30" >&2; exit 1; }
+          grep -Eq '^Version:[[:space:]]*0[.]1[.]0-r30([[:space:]]|$)' verify/control/control || { echo "IPK 版本号不匹配，期望 0.1.0-r30" >&2; exit 1; }
           for dep in ip-full kmod-veth kmod-sched-core; do
             grep -q "$dep" verify/control/control || { echo "IPK 缺少运行依赖：$dep" >&2; exit 1; }
           done
