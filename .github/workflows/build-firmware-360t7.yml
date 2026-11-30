@@ -129,7 +129,16 @@ jobs:
           python3 tests/test_runtime.py
           sh tests/test_init.sh
           cd "$GITHUB_WORKSPACE/owrt"
-          printf '%s\n' 'CONFIG_PACKAGE_zte-mesh=y' 'CONFIG_PACKAGE_luci-app-zte-mesh=y' 'CONFIG_PACKAGE_luci-i18n-zte-mesh-zh-cn=y' >> .config
+          # feeds update 会刷新现有 .config；所有外部 feed 包必须在 feeds 全部安装完成后重新写入选择。
+          for pkg in luci-app-passwall sing-box zte-mesh luci-app-zte-mesh luci-i18n-zte-mesh-zh-cn kmod-veth kmod-sched-core ip-full; do
+            sed -i "/^CONFIG_PACKAGE_${pkg}=/d" .config
+            printf 'CONFIG_PACKAGE_%s=y\\n' "$pkg" >> .config
+          done
+          # 确认外部 feed 的真实 Makefile 链接已落地，避免 defconfig 静默丢弃选项。
+          test -f package/feeds/passwall/luci-app-passwall/Makefile
+          test -f package/feeds/passwall_packages/sing-box/Makefile
+          test -f package/feeds/zte_mesh/zte-mesh/Makefile
+          test -f package/feeds/zte_mesh/luci-app-zte-mesh/Makefile
           rm -f tmp/.packageinfo tmp/.config-package.in feeds/zte_mesh.index
           ./scripts/feeds update zte_mesh
           ./scripts/feeds install -a -p zte_mesh
