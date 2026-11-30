@@ -122,7 +122,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           VERSION="$(sed -n 's/^PKG_VERSION:=//p' zte-mesh/openwrt/zte-mesh/Makefile | head -1)"
           RELEASE="$(sed -n 's/^PKG_RELEASE:=//p' zte-mesh/openwrt/zte-mesh/Makefile | head -1)"
-          EXPECTED="${VERSION}-r${RELEASE}"
+          EXPECTED="${VERSION}-${RELEASE}"
           mkdir -p verify/control verify/data
           MESH=$(find dist -maxdepth 1 -name 'zte-mesh_*.ipk' -print -quit)
           test -n "$MESH"
@@ -135,7 +135,7 @@ jobs:
           test -f verify/data.tar.gz
           tar -xzf verify/control.tar.gz -C verify/control
           tar -xzf verify/data.tar.gz -C verify/data
-          grep -Eq "^Version:[[:space:]]*${VERSION}-r${RELEASE}([[:space:]]|$)" verify/control/control || {
+          grep -Eq "^Version:[[:space:]]*${VERSION}-${RELEASE}([[:space:]]|$)" verify/control/control || {
             echo "IPK 版本校验失败，期望 $EXPECTED" >&2
             cat verify/control/control >&2
             exit 1
