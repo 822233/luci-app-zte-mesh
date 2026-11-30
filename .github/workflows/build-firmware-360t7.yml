@@ -79,9 +79,11 @@ jobs:
           rm -rf feeds/luci/applications/luci-app-passwall package/feeds/luci/luci-app-passwall
           mkdir -p package/passwall-feed
           ln -s "$PWD/package/passwall-luci/luci-app-passwall" package/passwall-feed/luci-app-passwall
-          printf 'src-link passwall %s/package/passwall-feed\n' "$PWD" >> feeds.conf
+          # 使用 echo 写入完整单行，避免转义字符被写成路径的一部分。
+          echo "src-link passwall $PWD/package/passwall-feed" >> feeds.conf
           ./scripts/feeds update passwall
-          ./scripts/feeds install -p passwall luci-app-passwall
+          # PassWall 版本优先于固件源码中同名的旧包，显式允许 feed 覆盖。
+          ./scripts/feeds install -f -p passwall luci-app-passwall
           # PassWall 扩展包保留在标准 package 分类目录中，不能错误地链接到 package 顶层。
           test -f package/feeds/passwall/luci-app-passwall/Makefile
           test -f package/passwall-packages/sing-box/Makefile
