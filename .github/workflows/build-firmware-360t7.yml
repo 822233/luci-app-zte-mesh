@@ -65,25 +65,28 @@ jobs:
           FEED_DIR="$(cd "$GITHUB_WORKSPACE/zte-mesh/openwrt" && pwd)"
           printf 'src-link zte_mesh %s\n' "$FEED_DIR" >> feeds.conf
           ./scripts/feeds update -a
-          # 上游少数包存在自依赖 Kconfig，先排除不属于此固件配置的包，避免 defconfig 循环依赖。
+          # 先清理存在自递归 Kconfig 的上游包及其旧 feed 链接，再生成包索引，避免残留链接继续参与 defconfig。
           for bad in dnsdist dnsdist-full snort3 knot-resolver openappid; do
-            find feeds -mindepth 2 -maxdepth 5 -type d -name "$bad" -prune -exec rm -rf {} +
+            find feeds package/feeds -mindepth 2 -maxdepth 7 -name "$bad" -exec rm -rf {} + 2>/dev/null || true
           done
-          rm -rf feeds/packages/lang/golang
+          rm -rf feeds/packages/lang/golang package/feeds/packages/lang/golang
           git clone --depth=1 --branch 1.25 https://github.com/kenzok8/golang feeds/packages/lang/golang
-          ./scripts/feeds install -a
           rm -rf feeds/packages/net/xray-core feeds/packages/net/v2ray-geodata feeds/packages/net/sing-box feeds/packages/net/chinadns-ng feeds/packages/net/dns2socks feeds/packages/net/hysteria feeds/packages/net/ipt2socks feeds/packages/net/microsocks feeds/packages/net/naiveproxy feeds/packages/net/shadowsocks-rust feeds/packages/net/shadowsocksr-libev feeds/packages/net/simple-obfs feeds/packages/net/tcping feeds/packages/net/v2ray-plugin feeds/packages/net/xray-plugin feeds/packages/net/geoview feeds/packages/net/shadow-tls
           git clone --depth=1 https://github.com/Openwrt-Passwall/openwrt-passwall-packages package/passwall-packages
           git clone --depth=1 https://github.com/Openwrt-Passwall/openwrt-passwall package/passwall-luci
+          # PassWall 主程序和配套代理组件分别注册为独立 feed，确保 Kconfig 能发现完整依赖。
           # PassWall 是独立源码仓库，不属于官方 luci feed；注册为本地 feed，交由 feeds 脚本生成标准 package/feeds 链接。
           rm -rf feeds/luci/applications/luci-app-passwall package/feeds/luci/luci-app-passwall
           mkdir -p package/passwall-feed
           ln -s "$PWD/package/passwall-luci/luci-app-passwall" package/passwall-feed/luci-app-passwall
           # 使用 echo 写入完整单行，避免转义字符被写成路径的一部分。
           echo "src-link passwall $PWD/package/passwall-feed" >> feeds.conf
-          ./scripts/feeds update passwall
-          # PassWall 版本优先于固件源码中同名的旧包，显式允许 feed 覆盖。
+          echo "src-link passwall_packages $PWD/package/passwall-packages" >> feeds.conf
+          ./scripts/feeds update passwall passwall_packages
+          ./scripts/feeds install -a -p passwall_packages
+          # 先注册依赖包，再强制安装 PassWall LuCI 主包，避免 Kconfig 因依赖缺失而静默丢弃选择。
           ./scripts/feeds install -f -p passwall luci-app-passwall
+          ./scripts/feeds install -a
           # PassWall 扩展包保留在标准 package 分类目录中，不能错误地链接到 package 顶层。
           test -f package/feeds/passwall/luci-app-passwall/Makefile
           test -f package/passwall-packages/sing-box/Makefile
