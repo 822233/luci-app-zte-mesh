@@ -23,6 +23,9 @@ name: Build packages (apk + legacy ipk)
 # ship a new version, bump those two lines and run this workflow again.
 
 on:
+  push:
+    paths:
+      - '.github/workflows/build-packages.yml'
   workflow_dispatch:
     inputs:
       build_apk:
@@ -400,7 +403,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   ipk_2410:
-    if: ${{ inputs.build_ipk_2410 }}
+    if: ${{ github.event_name == 'push' || inputs.build_ipk_2410 }}
     name: 构建 360T7（mediatek/filogic）IPK
     runs-on: ubuntu-24.04
     timeout-minutes: 120
