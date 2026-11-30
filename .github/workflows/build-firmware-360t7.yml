@@ -1,0 +1,188 @@
+name: 360T7 ARM32 内核兼容固件构建
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-firmware-360t7.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 360t7-aarch32-compat
+  cancel-in-progress: false
+
+env:
+  IMMORTALWRT_COMMIT: ec9ef10efc65da1e6d1de4e2c043c0e13d08eed8
+  CONFIG_REPO_COMMIT: 852dfac970bed94fecadbc5b06f19e7e60a51c80
+
+jobs:
+  build:
+    name: 编译 360T7 ARM32 兼容固件
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    steps:
+      - name: 检出中兴组网项目
+        uses: actions/checkout@v4
+        with:
+          path: zte-mesh
+
+      - name: 安装编译依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ack asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk gettext gcc-multilib g++-multilib git gnutls-dev gperf help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev libtool libyaml-dev libz-dev lld llvm make meson ninja-build p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools qemu-utils rsync scons squashfs-tools subversion swig texinfo unzip wget xmlto xxd zlib1g-dev zstd
+          sudo timedatectl set-timezone Asia/Shanghai
+
+      - name: 获取与当前路由器内核一致的 ImmortalWrt
+        run: |
+          set -Eeuo pipefail
+          git clone https://github.com/padavanonly/immortalwrt-mt798x-6.6.git owrt
+          git -C owrt checkout --detach "$IMMORTALWRT_COMMIT"
+          grep -q '^LINUX_VERSION-6.6 = .133$' owrt/include/kernel-6.6
+          git -C owrt rev-parse HEAD
+
+      - name: 加载现有 360T7 固件配置
+        run: |
+          set -Eeuo pipefail
+          BASE="https://raw.githubusercontent.com/822233/Action-237-immortalwrt-mt798x-24.10/$CONFIG_REPO_COMMIT"
+          curl -fsSL --retry 3 "$BASE/2410-6.6-360t7-passwall-sing-box.config" -o owrt/.config
+          curl -fsSL --retry 3 "$BASE/2410-6.6-diy-part2-6-1-pw.sh" -o diy-part2.sh
+          chmod +x diy-part2.sh
+          cd owrt
+          "$GITHUB_WORKSPACE/diy-part2.sh"
+          grep -q '^CONFIG_TARGET_mediatek_filogic_DEVICE_qihoo_360t7=y$' .config
+          grep -q '^CONFIG_LINUX_6_6=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-passwall=y$' .config
+          grep -q '^CONFIG_PACKAGE_sing-box=y$' .config
+
+      - name: 接入中兴组网和 PassWall 软件源
+        working-directory: owrt
+        run: |
+          set -Eeuo pipefail
+          grep -vE '^[[:space:]]*src-(git|link|cdns|hg|svn|bzr)[[:space:]]+zte_mesh([[:space:]]|$)' feeds.conf.default > feeds.conf
+          FEED_DIR="$(cd "$GITHUB_WORKSPACE/zte-mesh/openwrt" && pwd)"
+          printf 'src-link zte_mesh %s\n' "$FEED_DIR" >> feeds.conf
+          ./scripts/feeds update -a
+          rm -rf feeds/packages/lang/golang
+          git clone --depth=1 --branch 1.25 https://github.com/kenzok8/golang feeds/packages/lang/golang
+          ./scripts/feeds install -a
+          rm -rf feeds/packages/net/xray-core feeds/packages/net/v2ray-geodata feeds/packages/net/sing-box feeds/packages/net/chinadns-ng feeds/packages/net/dns2socks feeds/packages/net/hysteria feeds/packages/net/ipt2socks feeds/packages/net/microsocks feeds/packages/net/naiveproxy feeds/packages/net/shadowsocks-rust feeds/packages/net/shadowsocksr-libev feeds/packages/net/simple-obfs feeds/packages/net/tcping feeds/packages/net/v2ray-plugin feeds/packages/net/xray-plugin feeds/packages/net/geoview feeds/packages/net/shadow-tls
+          git clone --depth=1 https://github.com/Openwrt-Passwall/openwrt-passwall-packages package/passwall-packages
+          rm -rf feeds/luci/applications/luci-app-passwall
+          git clone --depth=1 https://github.com/Openwrt-Passwall/openwrt-passwall package/passwall-luci
+          ./scripts/feeds update zte_mesh
+          ./scripts/feeds install -a -p zte_mesh
+          test -f package/feeds/zte_mesh/zte-mesh/Makefile
+          test -f package/feeds/zte_mesh/luci-app-zte-mesh/Makefile
+
+      - name: 启用 ARM32 内核兼容
+        working-directory: owrt
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          files = [Path("target/linux/generic/config-6.6"), Path("target/linux/mediatek/filogic/config-6.6")]
+          for path in files:
+              if not path.is_file():
+                  raise SystemExit("缺少内核配置文件：" + str(path))
+              lines = path.read_text().splitlines()
+              lines = [line for line in lines if line != "CONFIG_COMPAT=y" and line != "# CONFIG_COMPAT is not set" and not line.startswith("CONFIG_COMPAT=")]
+              path.write_text("\n".join(lines) + "\nCONFIG_COMPAT=y\n")
+          board = Path("target/linux/mediatek/filogic/config-6.6").read_text()
+          generic = Path("target/linux/generic/config-6.6").read_text()
+          if "CONFIG_ARM64_4K_PAGES=y" not in board:
+              raise SystemExit("目标配置未启用 ARM64 4KB 页")
+          if "CONFIG_SYSVIPC=y" not in generic:
+              raise SystemExit("通用内核配置缺少 SysV IPC")
+          print("已在通用和 Filogic 内核配置中启用 CONFIG_COMPAT=y")
+          PY
+          grep -n 'CONFIG_COMPAT=y' target/linux/generic/config-6.6 target/linux/mediatek/filogic/config-6.6
+
+      - name: 检查源码并生成固件配置
+        run: |
+          set -Eeuo pipefail
+          cd zte-mesh
+          node --check openwrt/luci-app-zte-mesh/htdocs/luci-static/resources/view/network/zte-mesh.js
+          python3 tests/test_i18n.py
+          python3 tests/test_runtime.py
+          sh tests/test_init.sh
+          cd "$GITHUB_WORKSPACE/owrt"
+          printf '%s\n' 'CONFIG_PACKAGE_zte-mesh=y' 'CONFIG_PACKAGE_luci-app-zte-mesh=y' 'CONFIG_PACKAGE_luci-i18n-zte-mesh-zh-cn=y' >> .config
+          rm -f tmp/.packageinfo tmp/.config-package.in feeds/zte_mesh.index
+          ./scripts/feeds update zte_mesh
+          ./scripts/feeds install -a -p zte_mesh
+          make defconfig
+          grep -q '^CONFIG_TARGET_mediatek_filogic_DEVICE_qihoo_360t7=y$' .config
+          for pkg in zte-mesh luci-app-zte-mesh luci-i18n-zte-mesh-zh-cn kmod-veth kmod-sched-core ip-full luci-app-passwall sing-box; do
+            grep -q "^CONFIG_PACKAGE_$pkg=y$" .config || { echo "必要组件未进入固件：$pkg"; grep "^CONFIG_PACKAGE_$pkg=" .config || true; exit 1; }
+          done
+
+      - name: 构建主机工具和目标工具链
+        working-directory: owrt
+        run: |
+          set -Eeuo pipefail
+          make -j"$(nproc)" V=s tools/install
+          make -j"$(nproc)" V=s toolchain/install
+
+      - name: 编译完整固件
+        working-directory: owrt
+        run: |
+          set -Eeuo pipefail
+          LOG="$GITHUB_WORKSPACE/build-360t7.log"
+          if ! make -j"$(nproc)" world >"$LOG" 2>&1; then
+            grep -nE 'ERROR:|error:|\*\*\* \[|Download failed|No such file or directory|cannot find|missing dependenc' "$LOG" | tail -60 || true
+            tail -80 "$LOG"
+            exit 1
+          fi
+          tail -30 "$LOG"
+
+      - name: 验证最终内核配置和软件包
+        working-directory: owrt
+        run: |
+          set -Eeuo pipefail
+          KC="$(find build_dir -type f -path '*/linux-mediatek_filogic/linux-6.6.133/.config' -print -quit)"
+          test -n "$KC" || { find build_dir -type f -name .config | grep linux-mediatek || true; exit 1; }
+          for symbol in CONFIG_COMPAT CONFIG_SYSVIPC CONFIG_ARM64_4K_PAGES CONFIG_BINFMT_ELF; do
+            grep -q "^$symbol=y$" "$KC" || { echo "内核最终配置缺少 $symbol=y"; exit 1; }
+            grep "^$symbol=y$" "$KC"
+          done
+          grep -q '^CONFIG_PACKAGE_zte-mesh=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-veth=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-sched-core=y$' .config
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$KC" "$GITHUB_WORKSPACE/dist/kernel-6.6.133.config"
+          cp .config "$GITHUB_WORKSPACE/dist/firmware.config"
+          git rev-parse HEAD > "$GITHUB_WORKSPACE/dist/immortalwrt-commit.txt"
+          printf '%s\n' "$CONFIG_REPO_COMMIT" > "$GITHUB_WORKSPACE/dist/firmware-config-commit.txt"
+
+      - name: 收集固件并生成 SHA256
+        run: |
+          set -Eeuo pipefail
+          SRC="owrt/bin/targets/mediatek/filogic"
+          test -d "$SRC"
+          find "$SRC" -maxdepth 1 -type f -name '*sysupgrade.bin' -exec cp -v {} dist/ \;
+          find "$SRC" -maxdepth 1 -type f -name '*.itb' -exec cp -v {} dist/ \; || true
+          find "$SRC" -maxdepth 1 -type f -name 'profiles.json' -exec cp -v {} dist/ \; || true
+          test -n "$(find dist -maxdepth 1 -type f -name '*sysupgrade.bin' -print -quit)"
+          (cd dist && sha256sum * > SHA256SUMS)
+          ls -lh dist
+          echo "固件已生成；内核 ARM32 兼容配置已验证。本次只上传测试产物，不自动刷写、不创建正式 Release。" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 上传待实机验证固件
+        uses: actions/upload-artifact@v4
+        with:
+          name: 360T7-ImmortalWrt-6.6.133-ARM32兼容测试固件
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 保存完整编译日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 360T7-ARM32兼容固件编译日志
+          path: build-360t7.log
+          if-no-files-found: ignore
+          retention-days: 14
