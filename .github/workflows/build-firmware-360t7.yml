@@ -74,17 +74,17 @@ jobs:
           ./scripts/feeds install -a
           rm -rf feeds/packages/net/xray-core feeds/packages/net/v2ray-geodata feeds/packages/net/sing-box feeds/packages/net/chinadns-ng feeds/packages/net/dns2socks feeds/packages/net/hysteria feeds/packages/net/ipt2socks feeds/packages/net/microsocks feeds/packages/net/naiveproxy feeds/packages/net/shadowsocks-rust feeds/packages/net/shadowsocksr-libev feeds/packages/net/simple-obfs feeds/packages/net/tcping feeds/packages/net/v2ray-plugin feeds/packages/net/xray-plugin feeds/packages/net/geoview feeds/packages/net/shadow-tls
           git clone --depth=1 https://github.com/Openwrt-Passwall/openwrt-passwall-packages package/passwall-packages
-          rm -rf feeds/luci/applications/luci-app-passwall
           git clone --depth=1 https://github.com/Openwrt-Passwall/openwrt-passwall package/passwall-luci
-          # PassWall 仓库实际包含二级目录，显式映射到 OpenWrt package 顶层供 Kconfig 识别。
-          ln -s "$PWD/package/passwall-luci/luci-app-passwall" package/luci-app-passwall
-          for dir in package/passwall-packages/*; do
-            [ -d "$dir" ] || continue
-            name="$(basename "$dir")"
-            [ -e "package/$name" ] || ln -s "$PWD/$dir" "package/$name"
-          done
-          test -f package/luci-app-passwall/Makefile
-          test -f package/sing-box/Makefile
+          # PassWall 是独立源码仓库，不属于官方 luci feed；注册为本地 feed，交由 feeds 脚本生成标准 package/feeds 链接。
+          rm -rf feeds/luci/applications/luci-app-passwall package/feeds/luci/luci-app-passwall
+          mkdir -p package/passwall-feed
+          ln -s "$PWD/package/passwall-luci/luci-app-passwall" package/passwall-feed/luci-app-passwall
+          printf 'src-link passwall %s/package/passwall-feed\\n' "$PWD" >> feeds.conf
+          ./scripts/feeds update passwall
+          ./scripts/feeds install -p passwall luci-app-passwall
+          # PassWall 扩展包保留在标准 package 分类目录中，不能错误地链接到 package 顶层。
+          test -f package/feeds/passwall/luci-app-passwall/Makefile
+          test -f package/passwall-packages/sing-box/Makefile
           ./scripts/feeds update zte_mesh
           ./scripts/feeds install -a -p zte_mesh
           test -f package/feeds/zte_mesh/zte-mesh/Makefile
