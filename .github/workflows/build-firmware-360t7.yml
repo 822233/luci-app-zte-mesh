@@ -108,8 +108,9 @@ jobs:
               if not path.is_file():
                   raise SystemExit("缺少内核配置文件：" + str(path))
               lines = path.read_text().splitlines()
-              lines = [line for line in lines if line != "CONFIG_COMPAT=y" and line != "# CONFIG_COMPAT is not set" and not line.startswith("CONFIG_COMPAT=")]
-              path.write_text("\n".join(lines) + "\nCONFIG_COMPAT=y\n")
+              lines = [line for line in lines if line != "CONFIG_COMPAT=y" and line != "# CONFIG_COMPAT is not set" and not line.startswith("CONFIG_COMPAT=") and line != "# CONFIG_COMPAT_ALIGNMENT_FIXUPS is not set" and not line.startswith("CONFIG_COMPAT_ALIGNMENT_FIXUPS=")]
+              lines.extend(["CONFIG_COMPAT=y", "# CONFIG_COMPAT_ALIGNMENT_FIXUPS is not set"])
+              path.write_text("\n".join(lines) + "\n")
           board = Path("target/linux/mediatek/filogic/config-6.6").read_text()
           generic = Path("target/linux/generic/config-6.6").read_text()
           if "CONFIG_ARM64_4K_PAGES=y" not in board:
@@ -228,6 +229,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: 360T7-ARM32兼容固件编译日志
-          path: build-360t7.log
+          path: |
+            kernel-360t7.log
+            build-360t7.log
           if-no-files-found: ignore
           retention-days: 14
