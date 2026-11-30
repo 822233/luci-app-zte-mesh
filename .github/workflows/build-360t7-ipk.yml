@@ -60,7 +60,7 @@ jobs:
         working-directory: sdk
         run: |
           set -eu
-          grep -vE '^[[:space:]]+src-(git|link|cdns|hg|svn|bzr)[[:space:]]+zte_mesh([[:space:]]|$)' feeds.conf.default > feeds.conf
+          grep -vE '^[[:space:]]*src-(git|link|cdns|hg|svn|bzr)[[:space:]]+zte_mesh([[:space:]]|$)' feeds.conf.default > feeds.conf
           printf 'src-link zte_mesh %s\n' "$GITHUB_WORKSPACE/zte-mesh/openwrt" >> feeds.conf
           ./scripts/feeds update -a
           ./scripts/feeds install -a
