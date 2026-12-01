@@ -218,7 +218,7 @@ jobs:
             mapfile -t matches < <(find bin/packages -type f -name "${stem}_*.ipk" -print | sort)
             if [ "${#matches[@]}" -ne 1 ]; then
               echo "期望恰好一个 ${stem} IPK，实际找到 ${#matches[@]} 个：" >&2
-              printf '%s\\n' "${matches[@]}" >&2
+              printf '%s\n' "${matches[@]}" >&2
               exit 1
             fi
             cp -v "${matches[0]}" "$OUT/"
@@ -315,12 +315,12 @@ jobs:
           set -Eeuo pipefail
           SRC="owrt/bin/targets/mediatek/filogic"
           test -d "$SRC"
-          find "$SRC" -maxdepth 1 -type f -name '*sysupgrade.bin' -exec cp -v {} dist/ \\;
-          find "$SRC" -maxdepth 1 -type f -name '*.itb' -exec cp -v {} dist/ \\; || true
-          find "$SRC" -maxdepth 1 -type f -name 'profiles.json' -exec cp -v {} dist/ \\; || true
+          find "$SRC" -maxdepth 1 -type f -name '*sysupgrade.bin' -exec cp -v {} dist/ \;
+          find "$SRC" -maxdepth 1 -type f -name '*.itb' -exec cp -v {} dist/ \; || true
+          find "$SRC" -maxdepth 1 -type f -name 'profiles.json' -exec cp -v {} dist/ \; || true
           test -n "$(find dist -maxdepth 1 -type f -name '*sysupgrade.bin' -print -quit)"
           (cd dist && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
-          find dist -type f -printf '%p %s bytes\\n' | sort
+          find dist -type f -printf '%p %s bytes\n' | sort
           echo "固件和同内核 IPK 已生成；内核 ARM32 兼容配置已验证。本次只上传测试产物，不自动刷写、不创建正式 Release。" >> "$GITHUB_STEP_SUMMARY"
 
       - name: 上传待实机验证固件
