@@ -183,7 +183,13 @@ jobs:
           fi
           QEMU_PKG=$(find dist -maxdepth 1 -name 'zte-mesh-qemu-arm64_*.ipk' -print -quit)
           test -n "$QEMU_PKG"
-          (cd verify-qemu && ar x "../$QEMU_PKG")
+          if ar t "$QEMU_PKG" >/dev/null 2>&1; then
+            (cd verify-qemu && ar x "../$QEMU_PKG")
+          else
+            (cd verify-qemu && tar -xf "../$QEMU_PKG")
+          fi
+          test -f verify-qemu/control.tar.gz
+          test -f verify-qemu/data.tar.gz
           tar -xzf verify-qemu/control.tar.gz -C verify-qemu/control
           tar -xzf verify-qemu/data.tar.gz -C verify-qemu/data
           grep -q 'zte-mesh (>= 0.1.0-31)' verify-qemu/control/control
@@ -225,7 +231,7 @@ jobs:
             - `zte-mesh_0.1.0-r31_all.ipk`：中兴 Mesh 运行组件
             - `luci-app-zte-mesh_0.1.0-r31_all.ipk`：LuCI 管理界面
             - `luci-i18n-zte-mesh-zh-cn_0.1.0-r31_all.ipk`：简体中文翻译
-            - `zte-mesh-qemu-arm64_8.2.2+ds-0ubuntu1.18-1_aarch64_cortex-a53.ipk`：ARM64 静态 QEMU（无 ARM32 compat 内核需要）
+            - `zte-mesh-qemu-arm64_8.2.2+ds-0ubuntu1.18-r1_aarch64_cortex-a53.ipk`：ARM64 静态 QEMU（无 ARM32 compat 内核需要）
 
             已通过构建流程中的版本、依赖、文件内容、启动器架构及 SHA256 校验。
             目标设备：360T7 / ImmortalWrt 24.10（mediatek/filogic）。
