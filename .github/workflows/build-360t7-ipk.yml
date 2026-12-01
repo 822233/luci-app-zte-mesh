@@ -2,6 +2,7 @@ name: 构建 360T7 ImmortalWrt 24.10 IPK
 
 on:
   push:
+    branches: [main]
     paths:
       - '.github/workflows/build-360t7-ipk.yml'
       - 'openwrt/**'
@@ -221,7 +222,7 @@ jobs:
             dist/zte-mesh_0.1.0-r31_all.ipk
             dist/luci-app-zte-mesh_0.1.0-r31_all.ipk
             dist/luci-i18n-zte-mesh-zh-cn_0.1.0-r31_all.ipk
-            dist/zte-mesh-qemu-arm64_8.2.2+ds-0ubuntu1.18_aarch64_cortex-a53.ipk
+            dist/zte-mesh-qemu-arm64_8.2.2+ds-0ubuntu1.18-1_aarch64_cortex-a53.ipk
             dist/SHA256SUMS.txt
           fail_on_unmatched_files: true
 
