@@ -203,18 +203,125 @@ jobs:
           git rev-parse HEAD > "$GITHUB_WORKSPACE/dist/immortalwrt-commit.txt"
           printf '%s\n' "$CONFIG_REPO_COMMIT" > "$GITHUB_WORKSPACE/dist/firmware-config-commit.txt"
 
+      - name: 收集与本次 6.6.133 内核匹配的 IPK 安装包
+        working-directory: owrt
+        run: |
+          set -Eeuo pipefail
+          OUT="$GITHUB_WORKSPACE/dist/ipk"
+          mkdir -p "$OUT"
+
+          # 只从本次完整固件构建树收集，确保 kmod ABI 与固件内核来自同一源码、同一配置。
+          # 官方滚动 SDK 可能已更新到不同的 6.6.x 内核，不能拿它生成的 kmod 依赖包替代本次构建产物。
+          collect_one() {
+            local stem="$1"
+            local -a matches
+            mapfile -t matches < <(find bin/packages -type f -name "${stem}_*.ipk" -print | sort)
+            if [ "${#matches[@]}" -ne 1 ]; then
+              echo "期望恰好一个 ${stem} IPK，实际找到 ${#matches[@]} 个：" >&2
+              printf '%s\\n' "${matches[@]}" >&2
+              exit 1
+            fi
+            cp -v "${matches[0]}" "$OUT/"
+          }
+
+          # 三个应用包 + 运行时直接依赖；内核模块必须取自本次 6.6.133 构建。
+          for stem in zte-mesh luci-app-zte-mesh luci-i18n-zte-mesh-zh-cn ip-full kmod-veth kmod-sched-core; do
+            collect_one "$stem"
+          done
+
+          EXPECTED_VERSION="$(awk -F:= '/^PKG_VERSION:=/{v=$2} /^PKG_RELEASE:=/{r=$2} END{printf "%s-r%s",v,r}' "$GITHUB_WORKSPACE/zte-mesh/openwrt/zte-mesh/Makefile")"
+          test -n "$EXPECTED_VERSION"
+          mkdir -p "$RUNNER_TEMP/zte-ipk-control" "$RUNNER_TEMP/zte-ipk-data"
+
+          read_control() {
+            local ipk="$1" out="$2"
+            if ar t "$ipk" >/dev/null 2>&1; then
+              ar p "$ipk" control.tar.gz | tar -xzOf - ./control > "$out"
+            else
+              tar -xOf "$ipk" ./control.tar.gz | tar -xzOf - ./control > "$out"
+            fi
+          }
+
+          for stem in zte-mesh luci-app-zte-mesh luci-i18n-zte-mesh-zh-cn; do
+            ipk="$(find "$OUT" -maxdepth 1 -name "${stem}_*.ipk" -print -quit)"
+            control="$RUNNER_TEMP/zte-ipk-control/$stem"
+            test -n "$ipk"
+            read_control "$ipk" "$control"
+            grep -q "^Package: $stem$" "$control"
+            grep -q "^Version: $EXPECTED_VERSION$" "$control" || {
+              echo "$stem 版本不一致，期望 $EXPECTED_VERSION" >&2
+              cat "$control" >&2
+              exit 1
+            }
+            grep -q '^Architecture: all$' "$control" || {
+              echo "$stem 必须是 Architecture: all" >&2
+              cat "$control" >&2
+              exit 1
+            }
+          done
+
+          MESH_IPK="$(find "$OUT" -maxdepth 1 -name 'zte-mesh_*.ipk' -print -quit)"
+          MESH_CONTROL="$RUNNER_TEMP/zte-ipk-control/zte-mesh"
+          for dep in ip-full kmod-veth kmod-sched-core; do
+            grep '^Depends:' "$MESH_CONTROL" | grep -q "$dep" || {
+              echo "zte-mesh IPK 缺少运行依赖 $dep" >&2
+              cat "$MESH_CONTROL" >&2
+              exit 1
+            }
+          done
+
+          if ar t "$MESH_IPK" >/dev/null 2>&1; then
+            ar p "$MESH_IPK" data.tar.gz | tar -xz -C "$RUNNER_TEMP/zte-ipk-data"
+          else
+            tar -xOf "$MESH_IPK" ./data.tar.gz | tar -xz -C "$RUNNER_TEMP/zte-ipk-data"
+          fi
+          ROOT="$RUNNER_TEMP/zte-ipk-data"
+          for arch in aarch64 armv7 x86_64; do
+            for bin in ns-run mesh-search; do
+              f="$ROOT/usr/libexec/zte-mesh/arch/$arch/$bin"
+              test -x "$f" || { echo "IPK 缺少启动器：$f" >&2; exit 1; }
+              case "$arch" in
+                aarch64) readelf -h "$f" | grep -q 'Machine:.*AArch64' ;;
+                armv7) readelf -h "$f" | grep -q 'Machine:.*ARM' ;;
+                x86_64) readelf -h "$f" | grep -q 'Machine:.*X86-64' ;;
+              esac
+            done
+          done
+          test -x "$ROOT/usr/lib/zte-mesh/root/bin/multiapd"
+          test -x "$ROOT/usr/lib/zte-mesh/root/bin/db-engine-probe"
+          ! find "$ROOT" -name qemu-arm-static -print -quit | grep -q . || {
+            echo "不应把 qemu-arm-static 打进 IPK" >&2; exit 1;
+          }
+
+          cat > "$OUT/安装说明.txt" <<EOF
+          360T7 / ImmortalWrt 24.10 IPK 安装包
+          本批软件包版本：$EXPECTED_VERSION
+          匹配内核：Linux 6.6.133
+          来源：本次 360T7 完整固件构建的同一源码树和内核配置。
+
+          重要：zte-mesh 运行中兴原厂 ARM32 multiapd，需要内核启用 CONFIG_COMPAT=y 和 CONFIG_SYSVIPC=y。
+          仅安装 IPK 不会给现有内核增加 ARM32 兼容能力。必须先确认路由器运行的是本次构建的匹配固件；
+          不能只凭 uname -r 都显示 6.6.133 就认定内核 ABI 和配置一致。
+
+          包含：zte-mesh、luci-app-zte-mesh、简体中文包，以及 ip-full、kmod-veth、kmod-sched-core。
+          请先备份路由器配置。安装前确认内核与本批固件匹配；不匹配时不要强制安装 kmod 包。
+          EOF
+
+          (cd "$OUT" && sha256sum *.ipk > SHA256SUMS)
+          echo "已收集并验证 6 个同内核构建的 IPK；版本 $EXPECTED_VERSION；启动器三架构 ELF、原厂运行时及直接依赖检查通过。"
+
       - name: 收集固件并生成 SHA256
         run: |
           set -Eeuo pipefail
           SRC="owrt/bin/targets/mediatek/filogic"
           test -d "$SRC"
-          find "$SRC" -maxdepth 1 -type f -name '*sysupgrade.bin' -exec cp -v {} dist/ \;
-          find "$SRC" -maxdepth 1 -type f -name '*.itb' -exec cp -v {} dist/ \; || true
-          find "$SRC" -maxdepth 1 -type f -name 'profiles.json' -exec cp -v {} dist/ \; || true
+          find "$SRC" -maxdepth 1 -type f -name '*sysupgrade.bin' -exec cp -v {} dist/ \\;
+          find "$SRC" -maxdepth 1 -type f -name '*.itb' -exec cp -v {} dist/ \\; || true
+          find "$SRC" -maxdepth 1 -type f -name 'profiles.json' -exec cp -v {} dist/ \\; || true
           test -n "$(find dist -maxdepth 1 -type f -name '*sysupgrade.bin' -print -quit)"
-          (cd dist && sha256sum * > SHA256SUMS)
-          ls -lh dist
-          echo "固件已生成；内核 ARM32 兼容配置已验证。本次只上传测试产物，不自动刷写、不创建正式 Release。" >> "$GITHUB_STEP_SUMMARY"
+          (cd dist && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          find dist -type f -printf '%p %s bytes\\n' | sort
+          echo "固件和同内核 IPK 已生成；内核 ARM32 兼容配置已验证。本次只上传测试产物，不自动刷写、不创建正式 Release。" >> "$GITHUB_STEP_SUMMARY"
 
       - name: 上传待实机验证固件
         uses: actions/upload-artifact@v4
