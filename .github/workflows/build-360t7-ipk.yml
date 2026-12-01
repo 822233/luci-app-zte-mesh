@@ -121,11 +121,14 @@ jobs:
             ZTE_MESH_LAUNCHER_BUILD="$GITHUB_WORKSPACE/zte-mesh/tools/build/launcher-arches.sh" \
             FORCE=1 >>"$LOG" 2>&1
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          for stem in zte-mesh luci-app-zte-mesh luci-i18n-zte-mesh-zh-cn zte-mesh-qemu-arm64; do
+          for stem in zte-mesh luci-app-zte-mesh luci-i18n-zte-mesh-zh-cn; do
             f=$(find bin -type f -name "${stem}_[0-9]*_all.ipk" -print -quit)
             test -n "$f" || { echo "缺少软件包：$stem" >&2; tail -100 "$LOG"; exit 1; }
             cp "$f" "$GITHUB_WORKSPACE/dist/"
           done
+          QEMU_IPK=$(find bin -type f -name 'zte-mesh-qemu-arm64_*_aarch64_cortex-a53.ipk' -print -quit)
+          test -n "$QEMU_IPK" || { echo "缺少 ARM64 QEMU 软件包" >&2; tail -100 "$LOG"; exit 1; }
+          cp "$QEMU_IPK" "$GITHUB_WORKSPACE/dist/"
           find "$GITHUB_WORKSPACE/dist" -maxdepth 1 -type f -printf '%f %s bytes\n'
 
       - name: 校验包版本、依赖、文件和架构
