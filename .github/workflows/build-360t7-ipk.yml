@@ -8,6 +8,13 @@ on:
       - 'openwrt/**'
       - 'tools/build/**'
       - 'tests/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-360t7-ipk.yml'
+      - 'openwrt/**'
+      - 'tools/build/**'
+      - 'tests/**'
   workflow_dispatch:
 
 permissions:
@@ -199,6 +206,7 @@ jobs:
           if-no-files-found: error
 
       - name: 发布 GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.1.0-r31
