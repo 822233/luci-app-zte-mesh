@@ -84,6 +84,7 @@ jobs:
           make defconfig
           grep -q '^CONFIG_PACKAGE_zte-mesh=m' .config
           grep -q '^CONFIG_PACKAGE_luci-app-zte-mesh=m' .config
+          grep -q '^CONFIG_PACKAGE_zte-mesh-qemu-arm64=m' .config
           grep -qs 'luci-i18n-zte-mesh-zh-cn' .config-package.in tmp/.config-package.in
           grep -q '^CONFIG_PACKAGE_luci-i18n-zte-mesh-zh-cn=' .config || printf 'CONFIG_PACKAGE_luci-i18n-zte-mesh-zh-cn=m\n' >> .config
 
@@ -210,9 +211,10 @@ jobs:
             ## 360T7 / ImmortalWrt 24.10 适配版
 
             本版本包含四个安装包：
-            - `zte-mesh_0.1.0-r30_all.ipk`：中兴 Mesh 运行组件
-            - `luci-app-zte-mesh_0.1.0-r30_all.ipk`：LuCI 管理界面
-            - `luci-i18n-zte-mesh-zh-cn_0.1.0-r30_all.ipk`：简体中文翻译
+            - `zte-mesh_0.1.0-r31_all.ipk`：中兴 Mesh 运行组件
+            - `luci-app-zte-mesh_0.1.0-r31_all.ipk`：LuCI 管理界面
+            - `luci-i18n-zte-mesh-zh-cn_0.1.0-r31_all.ipk`：简体中文翻译
+            - `zte-mesh-qemu-arm64_8.2.2+ds-0ubuntu1.18-1_aarch64_cortex-a53.ipk`：ARM64 静态 QEMU（无 ARM32 compat 内核需要）
 
             已通过构建流程中的版本、依赖、文件内容、启动器架构及 SHA256 校验。
             目标设备：360T7 / ImmortalWrt 24.10（mediatek/filogic）。
