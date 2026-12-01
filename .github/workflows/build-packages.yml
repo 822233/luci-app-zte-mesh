@@ -34,9 +34,9 @@ on:
         type: boolean
         default: false
       build_ipk_2410:
-        description: '构建 ImmortalWrt 24.10 mediatek/filogic 的 IPK（360T7）'
+        description: '通用 24.10 SDK 编译测试（不用于 360T7 实机安装；实机包请运行 build-firmware-360t7.yml）'
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -401,7 +401,7 @@ jobs:
 
   ipk_2410:
     if: ${{ inputs.build_ipk_2410 }}
-    name: 构建 360T7（mediatek/filogic）IPK
+    name: 24.10 SDK IPK 编译测试（不用于 360T7 实机安装）
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -549,59 +549,24 @@ jobs:
           ! find "$ROOT" -name 'qemu-arm-static' -print -quit | grep -q . || { echo "模拟器不应被打进软件包" >&2; exit 1; }
           echo "三个 IPK、三个架构启动器、原厂运行环境及依赖元数据均已核实"
 
+      - name: 标记 SDK 测试包用途
+        run: |
+          cat > dist/README-请勿用于360T7实机.txt <<'EOF'
+          本目录是通用 ImmortalWrt 24.10 SDK 编译测试产物，不是 360T7 当前固件的可安装包。
+          官方滚动 SDK 的内核 ABI 不保证与 360T7 当前使用的 Linux 6.6.133、
+          以及本项目自定义的 ARM32 CONFIG_COMPAT 固件一致。
+          360T7 实机请使用 build-firmware-360t7.yml 生成的 artifact 内 ipk/ 目录；
+          该目录中的应用包和 kmod 包来自同一次 360T7 内核构建。
+          EOF
+
       - name: 生成 SHA256
         working-directory: dist
-        run: sha256sum *.ipk | tee SHA256SUMS.txt
+        run: sha256sum *.ipk README-请勿用于360T7实机.txt | tee SHA256SUMS.txt
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: zte-mesh-immortalwrt-24.10-ipk
-          path: dist/
-          if-no-files-found: error
-
-      - name: 上传构建日志
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: zte-mesh-immortalwrt-24.10-build-log
-          path: build-ipk.log
-          if-no-files-found: ignore
- verify/control/control
-          for dep in ip-full kmod-veth kmod-sched-core; do
-            grep -q "$dep" verify/control/control || { echo "IPK 缺少运行依赖：$dep" >&2; exit 1; }
-          done
-          ROOT=verify/data
-          for arch in aarch64 armv7 x86_64; do
-            for bin in ns-run mesh-search; do
-              f="$ROOT/usr/libexec/zte-mesh/arch/$arch/$bin"
-              test -x "$f" || { echo "缺少启动器：$f" >&2; exit 1; }
-              file "$f"
-              case "$arch" in
-                aarch64) readelf -h "$f" | grep -q 'Machine:.*AArch64' ;;
-                armv7) readelf -h "$f" | grep -q 'Machine:.*ARM' ;;
-                x86_64) readelf -h "$f" | grep -q 'Machine:.*X86-64' ;;
-              esac
-            done
-          done
-          test -f "$ROOT/etc/init.d/zte-mesh"
-          test -f "$ROOT/usr/lib/zte-mesh/root/bin/multiapd"
-          test -f "$ROOT/usr/lib/zte-mesh/root/bin/db-engine-probe"
-          for stem in luci-app-zte-mesh luci-i18n-zte-mesh-zh-cn; do
-            test -n "$(find dist -maxdepth 1 -name "${stem}_*.ipk" -print -quit)"
-          done
-          echo "安装文件体积（KiB）：$(du -sk "$ROOT" | cut -f1)"
-          ! find "$ROOT" -name 'qemu-arm-static' -print -quit | grep -q . || { echo "模拟器不应被打进软件包" >&2; exit 1; }
-          echo "三个 IPK、三个架构启动器、原厂运行环境及依赖元数据均已核实"
-
-      - name: 生成 SHA256
-        working-directory: dist
-        run: sha256sum *.ipk | tee SHA256SUMS.txt
-
-      - name: 上传构建产物
-        uses: actions/upload-artifact@v4
-        with:
-          name: zte-mesh-immortalwrt-24.10-ipk
+          name: zte-mesh-immortalwrt-24.10-sdk-test-ipk
           path: dist/
           if-no-files-found: error
 
